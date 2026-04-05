@@ -1,0 +1,64 @@
+#!/bin/bash
+
+SESSION="gdb_tmux"
+BIN="$1"
+ARCH="$2"
+
+# 1. Create session and capture Top Left
+tmux new-session -d -s "$SESSION"
+TOP_LEFT=$(tmux display-message -p "#{pane_id}")
+
+# 2. Split horizontally to create Right pane, capture Top Right
+tmux split-window -h
+TOP_RIGHT=$(tmux display-message -p "#{pane_id}")
+
+# 3. Split the Right pane vertically, capture Bottom Right
+tmux split-window -v
+BOTTOM_RIGHT=$(tmux display-message -p "#{pane_id}")
+
+# 4. Move focus back to the original Left pane and split it vertically
+tmux select-pane -t "$TOP_LEFT"
+tmux split-window -v
+BOTTOM_LEFT=$(tmux display-message -p "#{pane_id}")
+
+sleep 0.5
+
+# extract TTYs
+TTY_TL=$(tmux display-message -p -t "$TOP_LEFT" "#{pane_tty}")
+TTY_TR=$(tmux display-message -p -t "$TOP_RIGHT" "#{pane_tty}")
+TTY_BL=$(tmux display-message -p -t "$BOTTOM_LEFT" "#{pane_tty}")
+TTY_BR=$(tmux display-message -p -t "$BOTTOM_RIGHT" "#{pane_tty}")
+
+# print mapping inside panes
+tmux send-keys -t "$TOP_LEFT" "echo TOP LEFT  -> $TTY_TL" C-m
+tmux send-keys -t "$TOP_RIGHT" "echo TOP RIGHT -> $TTY_TR" C-m
+tmux send-keys -t "$BOTTOM_LEFT" "echo BOTTOM LEFT -> $TTY_BL" C-m
+tmux send-keys -t "$BOTTOM_RIGHT" "echo BOTTOM RIGHT -> $TTY_BR" C-m
+
+# resize 
+tmux resize-pane -t "$BOTTOM_LEFT" -U 7
+tmux resize-pane -t "$BOTTOM_RIGHT" -U 7
+
+# set active panel bottom left 
+tmux select-pane -t "$BOTTOM_LEFT" 
+
+# cmd gdb 
+tmux send-keys -t "$BOTTOM_LEFT" "gdb -q -ex 'set pagination off' $BIN" C-m
+sleep 2 
+tmux send-keys -t "$BOTTOM_LEFT" C-m
+tmux send-keys -t "$BOTTOM_LEFT" C-m
+
+# dashboard setting 
+tmux send-keys -t "$BOTTOM_LEFT" "dashboard -layout source registers memory assembly breakpoints variables" C-m
+tmux send-keys -t "$BOTTOM_LEFT" "dashboard source -output $TTY_TL" C-m
+tmux send-keys -t "$BOTTOM_LEFT" "dashboard registers -output $TTY_TR" C-m
+
+if [ "$ARCH" = "32" ]; then
+    STACK_REG="\$esp"
+else
+    STACK_REG="\$rsp"
+fi
+tmux send-keys -t "$BOTTOM_LEFT" "dashboard memory -output $TTY_BR" C-m
+tmux send-keys -t "$BOTTOM_LEFT" "dashboard memory watch $STACK_REG 256" C-m
+
+tmux attach -t "$SESSION"
